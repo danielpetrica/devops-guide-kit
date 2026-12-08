@@ -1,0 +1,139 @@
+# Traefik static configuration.
+# One public door for every app on the box.
+# Note: static YAML does not expand environment variables. Edit the literals.
+
+global:
+  checkNewVersion: false
+  sendAnonymousUsage: false
+
+entryPoints:
+  web:
+    address: ":80"
+    http:
+      redirections:
+        entryPoint:
+          to: websecure
+          scheme: https
+          permanent: true
+    forwardedHeaders:
+      # ONLY these IPs may set X-Forwarded-* headers. Without this list every
+      # client can spoof its own IP and every IP-based rule becomes theater.
+      trustedIPs:
+        - 127.0.0.1/32
+        - 172.18.0.1/32
+        - 100.64.0.0/10
+        # Cloudflare IPv4
+        - 173.245.48.0/20
+        - 103.21.244.0/22
+        - 103.22.200.0/22
+        - 103.31.4.0/22
+        - 141.101.64.0/18
+        - 108.162.192.0/18
+        - 190.93.240.0/20
+        - 188.114.96.0/20
+        - 197.234.240.0/22
+        - 198.41.128.0/17
+        - 162.158.0.0/15
+        - 104.16.0.0/13
+        - 104.24.0.0/14
+        - 172.64.0.0/13
+        - 131.0.72.0/22
+        # Cloudflare IPv6
+        - 2400:cb00::/32
+        - 2606:4700::/32
+        - 2803:f800::/32
+        - 2405:b500::/32
+        - 2405:8100::/32
+        - 2a06:98c0::/29
+        - 2c0f:f248::/32
+
+  websecure:
+    address: ":443"
+    http:
+      tls:
+        certResolver: cloudflare
+      middlewares:
+        # Global middleware: every routed request passes through CrowdSec.
+        - crowdsec@file
+    forwardedHeaders:
+      trustedIPs:
+        - 127.0.0.1/32
+        - 172.18.0.1/32
+        - 100.64.0.0/10
+        - 173.245.48.0/20
+        - 103.21.244.0/22
+        - 103.22.200.0/22
+        - 103.31.4.0/22
+        - 141.101.64.0/18
+        - 108.162.192.0/18
+        - 190.93.240.0/20
+        - 188.114.96.0/20
+        - 197.234.240.0/22
+        - 198.41.128.0/17
+        - 162.158.0.0/15
+        - 104.16.0.0/13
+        - 104.24.0.0/14
+        - 172.64.0.0/13
+        - 131.0.72.0/22
+        - 2400:cb00::/32
+        - 2606:4700::/32
+        - 2803:f800::/32
+        - 2405:b500::/32
+        - 2405:8100::/32
+        - 2a06:98c0::/29
+        - 2c0f:f248::/32
+
+certificatesResolvers:
+  cloudflare:
+    acme:
+      email: admin@example.com
+      storage: /letsencrypt/acme.json
+      dnsChallenge:
+        provider: cloudflare
+        resolvers:
+          - "1.1.1.1:53"
+          - "8.8.8.8:53"
+        delayBeforeCheck: 10
+
+providers:
+  docker:
+    exposedByDefault: false
+    network: traefik
+  file:
+    directory: "/etc/traefik/file_provider"
+
+api:
+  # The dashboard exists, but it is only reachable from the tailnet and only
+  # after basic auth. See providers/dashboard-security.yml.
+  dashboard: true
+
+accessLog:
+  filePath: "/dev/stdout"
+  format: json
+  bufferingSize: 100
+  fields:
+    headers:
+      defaultMode: drop
+      names:
+        User-Agent: keep
+        Content-Type: keep
+        Cf-Connecting-Ip: keep
+
+log:
+  level: INFO
+
+metrics:
+  prometheus:
+    # DO NOT set entryPoint: websecure here. That publishes /metrics on the
+    # public entrypoint through an auto-created internal router.
+    # With no entryPoint, metrics are served on the internal `traefik` entrypoint,
+    # which this compose file does not publish.
+    addEntryPointsLabels: true
+    addRoutersLabels: true
+    addServicesLabels: true
+
+experimental:
+  plugins:
+    bouncer:
+      moduleName: github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin
+      version: v1.7.1

@@ -1,0 +1,15 @@
+# Dashboard security middleware (file provider).
+# Two independent layers: network location (tailnet) then credentials.
+# To expose the dashboard through Cloudflare Access instead, add the
+# Cloudflare ranges to sourceRange and put an Access policy in front.
+http:
+  middlewares:
+    dashboard-ipallow:
+      ipAllowList:
+        sourceRange:
+          - 100.64.0.0/10     # tailnet
+          - 127.0.0.1/32
+          - 172.18.0.1/32     # docker bridge
+    dashboard-auth:
+      basicAuth:
+        usersFile: /etc/traefik/secrets/dashboard.htpasswd

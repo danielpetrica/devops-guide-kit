@@ -1,0 +1,33 @@
+# Verification status for the kit and the guide it backs.
+# A page is "verified" only after a clean-box run of its proof block.
+guide_version: guide-2026.11
+# kit_version is the target version, not a published tag.
+kit_version: kit-v1.0.0
+verified_at: null
+stack:
+  traefik: "3.6"
+  crowdsec: "1.8.1"
+  docker: "29"
+  forgejo: "17"
+  crow: "6.12"
+  php: "8.5"
+  laravel: "13"
+  postgres: "18"
+  mysql: "8.2"
+pages:
+  deployment-contract: draft
+  vps-hardening: draft
+  cloudflare-origin-lockdown: draft
+  pull-only-deploys: draft
+  agent-deployment-workflow: draft
+  failure-modes: draft
+  traefik-production-setup: planned
+  crowdsec-traefik: planned
+  docker-images-and-pipelines: planned
+  data-and-migrations: planned
+  self-hosted-git-and-ci: planned
+  backups-and-restore: planned
+  observability: planned
+  secrets-and-config: planned
+  checklists: planned
+  reference: planned

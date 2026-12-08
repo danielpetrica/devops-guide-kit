@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+*.local
+.storage/
+.postgres-db/
+.mysql-db/
+.backups/
+*.log
+.DS_Store

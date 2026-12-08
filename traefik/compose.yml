@@ -1,0 +1,95 @@
+# The edge stack: Traefik plus the CrowdSec engine.
+# Deploy once per host. Apps join the external `traefik` network.
+name: traefik
+
+services:
+  traefik:
+    # Pin by digest for production: traefik:v3.6@sha256:<digest>
+    image: traefik:v3.6
+    container_name: traefik
+    restart: unless-stopped
+    command:
+      - "--configFile=/etc/traefik/traefik.yml"
+    environment:
+      # DNS-01 needs the token as an environment variable; a mounted Docker
+      # secret is NOT read by lego. This is the number one cause of
+      # "origin serves TRAEFIK DEFAULT CERT".
+      CLOUDFLARE_DNS_API_TOKEN: ${CLOUDFLARE_DNS_API_TOKEN:?set CLOUDFLARE_DNS_API_TOKEN in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./traefik.yml:/etc/traefik/traefik.yml:ro
+      - ./providers/:/etc/traefik/file_provider/:ro
+      - ./secrets:/etc/traefik/secrets:ro
+      # captcha.html must exist before `docker compose up` (see chapter 05)
+      - ./captcha.html:/captcha.html:ro
+      - acme-data:/letsencrypt
+    networks:
+      - traefik
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.dashboard.rule=Host(`traefik.example.com`)
+      - traefik.http.routers.dashboard.service=api@internal
+      - traefik.http.routers.dashboard.tls=true
+      - traefik.http.routers.dashboard.entrypoints=websecure
+      # Two layers: tailnet-only allowlist plus HTTP basic auth.
+      - traefik.http.routers.dashboard.middlewares=dashboard-ipallow@file,dashboard-auth@file
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  crowdsec:
+    image: crowdsecurity/crowdsec:v1.8.1
+    hostname: crowdsec
+    restart: unless-stopped
+    environment:
+      - COLLECTIONS=crowdsecurity/traefik crowdsecurity/base-http-scenarios crowdsecurity/http-cve crowdsecurity/linux crowdsecurity/sshd crowdsecurity/appsec-virtual-patching crowdsecurity/appsec-generic-rules
+      - GID=1000
+      - USE_WAL=true
+      - CUSTOM_HOSTNAME=${CROWDSEC_HOSTNAME:-crowdsec}
+      - BOUNCER_KEY_TRAEFIK=${CROWDSEC_BOUNCER_KEY:?set CROWDSEC_BOUNCER_KEY in .env}
+      - ENROLL_KEY=${CROWDSEC_ENROLL_KEY:-}
+      - ENROLL_INSTANCE_NAME=${CROWDSEC_INSTANCE_NAME:-traefik}
+      - ENROLL_TAGS=traefik docker
+      # Installs the AppSec config the acquis file references. Without it the
+      # appsec listener crash-loops on a missing config.
+      - APPSEC_CONFIGS=crowdsecurity/appsec-default
+    volumes:
+      - crowdsec-config:/etc/crowdsec
+      - crowdsec-data:/var/lib/crowdsec/data
+      - ./crowdsec/acquis.d:/etc/crowdsec/acquis.d:ro
+      - ./crowdsec/profiles.yaml:/etc/crowdsec/profiles.yaml:ro
+      - ./crowdsec/parsers/s02-enrich/my-whitelists.yaml:/etc/crowdsec/parsers/s02-enrich/my-whitelists.yaml:ro
+      - ./crowdsec/config.yaml.local:/etc/crowdsec/config.yaml.local:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - traefik
+    healthcheck:
+      test: ["CMD-SHELL", "cscli lapi status >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    ports:
+      # Admin access only over the tailnet. Never publish on 0.0.0.0.
+      - "${TAILNET_IP}:8080:8080"
+      - "${TAILNET_IP}:6060:6060"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  acme-data:
+  crowdsec-config:
+  crowdsec-data:
+
+networks:
+  traefik:
+    name: traefik
+    external: true

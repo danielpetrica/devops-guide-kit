@@ -1,0 +1,30 @@
+{
+	# The base image exports CADDY_ADMIN=off, which Caddy misparses as a bind
+	# host named "off" and crashes. Hardcoding the directive wins over the env.
+	admin off
+
+	# Octane's --workers option only exports CADDY_SERVER_WORKER_DIRECTIVE.
+	# It has no effect unless this worker block feeds it into FrankenPHP.
+	# Without it the pool is auto-sized and can collapse to 2 threads under a
+	# container CPU limit, letting one slow request stall the site.
+	frankenphp {
+		worker {
+			file /app/public/frankenphp-worker.php
+			{$CADDY_SERVER_WORKER_DIRECTIVE:num 6}
+		}
+	}
+}
+
+:80 {
+	header /build/* Cache-Control "public, max-age=31536000, immutable"
+
+	root * /app/public
+
+	php_server {
+		index frankenphp-worker.php
+		try_files {path} frankenphp-worker.php
+		resolve_root_symlink
+	}
+
+	file_server
+}

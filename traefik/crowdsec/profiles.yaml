@@ -1,0 +1,18 @@
+# Remediation policy: captcha first, ban if the same IP keeps hitting.
+# A scanner gets a Turnstile challenge on the first few alerts. Real users
+# solve it once and continue. Persistent offenders get banned.
+name: captcha_remediation
+filters:
+  - Alert.Remediation == true && Alert.GetScope() == "Ip" && Alert.GetScenario() contains "http" && GetDecisionsSinceCount(Alert.GetValue(), "24h") <= 3
+decisions:
+  - type: captcha
+    duration: 4h
+on_success: break
+---
+name: default_ip_remediation
+filters:
+  - Alert.Remediation == true && Alert.GetScope() == "Ip"
+decisions:
+  - type: ban
+    duration: 4h
+on_success: break

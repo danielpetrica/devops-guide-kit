@@ -1,0 +1,16 @@
+# Copy next to the app's compose.yaml / Dockerfile (build context root).
+.git
+.github
+.crow
+node_modules
+vendor
+storage/logs/*
+storage/framework/cache/*
+storage/framework/sessions/*
+storage/framework/views/*
+storage/app/public/*
+.env
+.env.*
+!.env.example
+.phpunit.cache
+*.log

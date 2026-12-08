@@ -1,0 +1,27 @@
+# Own infrastructure whitelist parser.
+#
+# Purpose: never alert, challenge, or ban your own servers, crawler, admin
+# workstation, or tailnet. Every entry here is a deliberate hole. Keep the list
+# short and keep the canary test in the chapter 05 checklist passing.
+name: example/my-whitelists
+description: "Own infrastructure: origins, admin workstation, tailnet, own crawler"
+whitelist:
+  reason: "own infrastructure / admin / trusted servers"
+  ip:
+    # Production origins. Replace with your real public addresses.
+    - "203.0.113.10"
+    - "203.0.113.11"
+    - "2001:db8::1"
+    # Admin workstation. Managed block: crowdsec-sync-home-ip.sh rewrites the
+    # lines between the markers and sends SIGHUP. Do not hand-edit while the
+    # timer is enabled.
+    # BEGIN admin-ip
+    - "198.51.100.7"
+    # END admin-ip
+  cidr:
+    - "100.64.0.0/10"
+  # Own crawler. Accepted trade-off: the user agent is public and can be
+  # spoofed, which lets a scanner bypass CrowdSec on these hosts. Remove the
+  # expression if that trade-off is not worth it.
+  expression:
+    - 'evt.Parsed.http_user_agent != nil && evt.Parsed.http_user_agent startsWith "ExampleBot"'

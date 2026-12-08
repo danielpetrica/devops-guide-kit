@@ -1,0 +1,203 @@
+# One app on one host. Deploy to /srv/apps/${APP}/compose.yaml.
+# Values are interpolated by docker compose from /srv/apps/${APP}/.env.
+name: ${APP:-app}
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-app: &app
+  env_file: [.env]
+  volumes:
+    # One storage root, created by deploy.sh as uid 82 before the first up.
+    - ./.storage/logs:/app/storage/logs
+    - ./.storage/app:/app/storage/app
+    - ./.storage/framework:/app/storage/framework
+  logging: *default-logging
+
+services:
+  web:
+    <<: *app
+    image: ${REGISTRY}/${ORG}/${APP}:web
+    container_name: ${APP:-app}_web
+    restart: unless-stopped
+    stop_grace_period: 30s
+    shm_size: "512m"
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1100M
+    environment:
+      SERVER_NAME: ${APP_DOMAIN:-:80}
+      SERVER_ROOT: /app/public
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks: [internal, traefik]
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.${APP:-app}-https.rule=Host(`${APP_DOMAIN}`)
+      - traefik.http.routers.${APP:-app}-https.entrypoints=websecure
+      - traefik.http.routers.${APP:-app}-https.tls=true
+      - traefik.http.routers.${APP:-app}-https.tls.certresolver=cloudflare
+      - traefik.http.services.${APP:-app}-https.loadbalancer.server.port=80
+      - "traefik.http.routers.${APP:-app}-https.middlewares=proxy-headers"
+      - "traefik.http.middlewares.proxy-headers.headers.customrequestheaders.X-Forwarded-Proto=https"
+      - "traefik.http.middlewares.proxy-headers.headers.customrequestheaders.X-Forwarded-Host=${APP_DOMAIN}"
+    healthcheck:
+      # Liveness only. The real gate is deploy.sh, which checks the app's
+      # dependency-aware health endpoint from outside the container.
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:80/up || exit 1"]
+      interval: 40s
+      timeout: 30s
+      retries: 10
+      start_period: 60s
+
+  worker:
+    <<: *app
+    image: ${REGISTRY}/${ORG}/${APP}:worker
+    container_name: ${APP:-app}_worker
+    restart: unless-stopped
+    init: true
+    command: ["php", "artisan", "horizon"]
+    deploy:
+      resources:
+        limits:
+          cpus: "1.5"
+          memory: 900M
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks: [internal]
+    healthcheck:
+      test: ["CMD-SHELL", "php artisan about >/dev/null 2>&1 || exit 1"]
+      interval: 15s
+      timeout: 2s
+      retries: 10
+
+  scheduler:
+    <<: *app
+    image: ${REGISTRY}/${ORG}/${APP}:worker
+    container_name: ${APP:-app}_scheduler
+    restart: unless-stopped
+    init: true
+    command: ["php", "artisan", "schedule:work"]
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 192M
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks: [internal]
+    # No healthcheck: schedule:work has no cheap health signal. Alert on the
+    # scheduler heartbeat and queue wait instead (chapter 12).
+
+  db:
+    # Swap for mysql:8.2 (or mariadb) if that is your engine, and drop the
+    # /var/lib/postgresql mount for a named volume or ./mysql-data.
+    image: postgres:18-alpine
+    container_name: ${APP:-app}_db
+    restart: always
+    command:
+      - postgres
+      - -c
+      - max_connections=100
+      - -c
+      - shared_buffers=512MB
+      - -c
+      - effective_cache_size=1GB
+      - -c
+      - work_mem=8MB
+      - -c
+      - maintenance_work_mem=128MB
+      - -c
+      - synchronous_commit=off
+      - -c
+      - checkpoint_completion_target=0.9
+      - -c
+      - wal_compression=on
+    environment:
+      POSTGRES_DB: ${DB_DATABASE}
+      POSTGRES_USER: ${DB_USERNAME}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      # Postgres 18 moved PGDATA under /var/lib/postgresql/18/docker and the
+      # image VOLUME is /var/lib/postgresql. Mount the parent, not .../data.
+      - ./.postgres-db:/var/lib/postgresql
+    networks: [internal]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME} -d ${DB_DATABASE}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.5"
+          memory: 1200M
+
+  # One Redis for queues, Horizon, sessions, locks and cache. No eviction:
+  # cache keys and queued jobs share the same memory. If you need a
+  # disposable cache, add a second redis and point REDIS_CACHE_HOST at it.
+  redis:
+    image: redis:7-alpine
+    container_name: ${APP:-app}_redis
+    restart: unless-stopped
+    command: redis-server --save 3600 1 --save 300 10 --maxmemory 512mb --maxmemory-policy noeviction
+    volumes:
+      - redis-data:/data
+    networks: [internal]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      retries: 10
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  # Database backup sidecar. Writes ./backups on a schedule, keeps 30 days.
+  # Copy offsite from there (chapter 11). Never the only copy.
+  db_backup:
+    image: nfrastack/db-backup:latest
+    container_name: ${APP:-app}_db_backup
+    restart: always
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./backups:/backup
+    environment:
+      - MODE=AUTO
+      - DB01_TYPE=postgres
+      - DB01_HOST=db
+      - DB01_NAME=${DB_DATABASE}
+      - DB01_USER=${DB_USERNAME}
+      - DB01_PASS=${DB_PASSWORD}
+      - DB01_BACKUP_LOCATION=/backup
+      - DB01_BACKUP_BEGIN=+0
+      - DB01_BACKUP_INTERVAL=1440
+      - DB01_CLEANUP_TIME=43200
+      - DB01_COMPRESSION=ZSTD
+      - DB01_CHECKSUM=MD5
+    networks: [internal]
+
+volumes:
+  redis-data:
+
+networks:
+  internal:
+  traefik:
+    external: true

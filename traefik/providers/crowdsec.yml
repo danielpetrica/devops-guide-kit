@@ -1,0 +1,59 @@
+# CrowdSec bouncer middleware (file provider).
+# Stream mode: the bouncer holds the decisions in memory and polls LAPI.
+# AppSec: in-band request inspection via the AppSec listener on port 7422.
+http:
+  middlewares:
+    crowdsec:
+      plugin:
+        bouncer:
+          enabled: true
+          logLevel: INFO
+          crowdsecMode: stream
+          crowdsecLapiScheme: http
+          crowdsecLapiHost: crowdsec:8080
+          crowdsecLapiKeyFile: /etc/traefik/secrets/crowdsec-lapi-key
+          updateIntervalSeconds: 60
+          updateMaxFailure: -1
+          streamStartupBlock: false
+          crowdsecAppsecEnabled: true
+          crowdsecAppsecHost: crowdsec:7422
+          crowdsecAppsecFailureBlock: true
+          # false: if AppSec itself is down, requests pass. Safer for
+          # availability, worse for security. Choose deliberately.
+          crowdsecAppsecUnreachableBlock: false
+          remediationStatusCode: 403
+          forwardedHeadersCustomName: X-Forwarded-For
+          forwardedHeadersTrustedIPs:
+            - 127.0.0.1/32
+            - 172.18.0.1/32
+            - 100.64.0.0/10
+            - 173.245.48.0/20
+            - 103.21.244.0/22
+            - 103.22.200.0/22
+            - 103.31.4.0/22
+            - 141.101.64.0/18
+            - 108.162.192.0/18
+            - 190.93.240.0/20
+            - 188.114.96.0/20
+            - 197.234.240.0/22
+            - 198.41.128.0/17
+            - 162.158.0.0/15
+            - 104.16.0.0/13
+            - 104.24.0.0/14
+            - 172.64.0.0/13
+            - 131.0.72.0/22
+            - 2400:cb00::/32
+            - 2606:4700::/32
+            - 2803:f800::/32
+            - 2405:b500::/32
+            - 2405:8100::/32
+            - 2a06:98c0::/29
+            - 2c0f:f248::/32
+          clientTrustedIPs:
+            - 100.64.0.0/10
+          # Captcha first, ban later. See crowdsec/profiles.yaml.
+          captchaProvider: turnstile
+          captchaSiteKey: REPLACE_WITH_TURNSTILE_SITE_KEY
+          captchaSecretKeyFile: /etc/traefik/secrets/turnstile-secret-key
+          captchaGracePeriodSeconds: 1800
+          captchaHTMLFilePath: /captcha.html

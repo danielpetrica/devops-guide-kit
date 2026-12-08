@@ -1,0 +1,13 @@
+[Unit]
+Description=Restrict inbound HTTP/HTTPS to Cloudflare edge + tailnet
+After=docker.service network-online.target
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/cf-only-web.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

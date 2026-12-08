@@ -1,0 +1,9 @@
+# Read Traefik container logs through the Docker socket.
+# CrowdSec parses the JSON access log and the Traefik-specific parser turns
+# each line into an event. Adjust container_name if your compose project
+# produces a different name.
+source: docker
+container_name:
+  - traefik
+labels:
+  type: traefik
